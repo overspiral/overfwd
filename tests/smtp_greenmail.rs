@@ -12,7 +12,7 @@
 //! Ports and credentials mirror `compose.yml` / `.env` (login `test`, pass `test`,
 //! plaintext `:3025`, implicit-TLS `:3465`, self-signed cert → `insecure`).
 
-use mail_parser::{MessageParser, MimeHeaders};
+use mail_parser::MessageParser;
 use overfwd::auth::{HostPort, MailboxCredential, Secret};
 use overfwd::imap::{self, ImapSettings, DEFAULT_MAILBOX};
 use overfwd::smtp::{submit, OutgoingAttachment, OutgoingBody, OutgoingMessage, SmtpSecurity};
@@ -202,7 +202,7 @@ async fn attachments_round_trip_byte_exact_over_imap() {
             (
                 part.attachment_name().unwrap_or_default().to_string(),
                 format!("{}/{}", ct.ctype(), ct.subtype().unwrap_or_default()),
-                part.contents().to_vec(),
+                part.decoded().to_vec(),
             )
         })
         .collect();

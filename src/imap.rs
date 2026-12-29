@@ -38,7 +38,7 @@ use std::task::{Context, Poll};
 use async_imap::types::Uid;
 use async_imap::{Client, Session};
 use futures_util::TryStreamExt;
-use mail_parser::{Address, MessageParser};
+use mail_parser::{AddressList, MessageParser};
 use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
@@ -470,8 +470,10 @@ pub async fn connect(
     client
         .read_response()
         .await
-        .ok_or_else(|| GatewayError::HostUnreachable("IMAP server closed before greeting".into()))?
-        .map_err(|e| GatewayError::HostUnreachable(format!("IMAP greeting failed: {e}")))?;
+        .map_err(|e| GatewayError::HostUnreachable(format!("IMAP greeting failed: {e}")))?
+        .ok_or_else(|| {
+            GatewayError::HostUnreachable("IMAP server closed before greeting".into())
+        })?;
 
     Ok(client)
 }
@@ -607,8 +609,8 @@ pub fn parse_summary(uid: u32, raw: &[u8]) -> MessageSummary {
     match MessageParser::default().parse(raw) {
         Some(msg) => MessageSummary {
             uid,
-            from: msg.from().and_then(render_address),
-            to: msg.to().and_then(render_address),
+            from: msg.from().as_ref().and_then(render_address),
+            to: msg.to().as_ref().and_then(render_address),
             subject: msg.subject().map(str::to_string),
             date: msg.date().map(|d| d.to_rfc3339()),
             snippet: msg
@@ -633,8 +635,8 @@ pub fn parse_full(uid: u32, raw: &[u8]) -> FullMessage {
     match MessageParser::default().parse(raw) {
         Some(msg) => FullMessage {
             uid,
-            from: msg.from().and_then(render_address),
-            to: msg.to().and_then(render_address),
+            from: msg.from().as_ref().and_then(render_address),
+            to: msg.to().as_ref().and_then(render_address),
             subject: msg.subject().map(str::to_string),
             date: msg.date().map(|d| d.to_rfc3339()),
             // Scan for genuine text/html parts. `body_text`/`body_html` deliberately
@@ -659,27 +661,25 @@ pub fn parse_full(uid: u32, raw: &[u8]) -> FullMessage {
 
 /// The first genuine `text/plain` part's decoded contents, if any.
 fn first_part_text(msg: &mail_parser::Message<'_>) -> Option<String> {
-    msg.parts.iter().find_map(|p| match &p.body {
-        mail_parser::PartType::Text(t) => Some(t.to_string()),
-        _ => None,
-    })
+    msg.parts()
+        .find(|p| matches!(p.kind(), mail_parser::PartKind::Text))
+        .and_then(|p| p.text().map(|t| t.into_owned()))
 }
 
 /// The first genuine `text/html` part's decoded contents, if any. A plain-text-only
 /// message has no such part, so this is `None` (unlike `Message::body_html`).
 fn first_part_html(msg: &mail_parser::Message<'_>) -> Option<String> {
-    msg.parts.iter().find_map(|p| match &p.body {
-        mail_parser::PartType::Html(h) => Some(h.to_string()),
-        _ => None,
-    })
+    msg.parts()
+        .find(|p| matches!(p.kind(), mail_parser::PartKind::Html))
+        .and_then(|p| p.text().map(|t| t.into_owned()))
 }
 
 /// Render an address header as a display string: `Name <addr>` when a display name
 /// is present, otherwise the bare address. Groups are flattened; entries with no
 /// address are dropped. Returns `None` if nothing renderable remains.
-fn render_address(addr: &Address<'_>) -> Option<String> {
+fn render_address(addr: &AddressList<'_>) -> Option<String> {
     let parts: Vec<String> = addr
-        .iter()
+        .mailboxes()
         .filter_map(|a| {
             let email = a.address()?;
             Some(match a.name() {
