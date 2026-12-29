@@ -1,6 +1,6 @@
 [package]
 name = "overfwd"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2021"
 rust-version = "1.101"
 description = "A stateless REST facade over remote IMAP/SMTP mailboxes (Mailbox Gateway)."
