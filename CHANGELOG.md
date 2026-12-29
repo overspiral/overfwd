@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.1](https://github.com/overspiral/overfwd/compare/v0.6.0...v0.6.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** move the mail stack to mail-parser 1.0, mail-builder 2.0 and async-imap 0.12 ([#45](https://github.com/overspiral/overfwd/issues/45)) ([f300a80](https://github.com/overspiral/overfwd/commit/f300a804413d966b8d9219f2f6a39160da76d8d1))
+* **security:** clear the dependency advisories, move the image to Debian 13, configure Dependabot ([#39](https://github.com/overspiral/overfwd/issues/39)) ([1941e7d](https://github.com/overspiral/overfwd/commit/1941e7d4b6e0db79bec536a41f26df29018a290d))
+
 ## [0.6.0](https://github.com/overspiral/overfwd/compare/v0.5.0...v0.6.0) (2026-09-30)
 
 
