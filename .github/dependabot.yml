@@ -1,0 +1,59 @@
+# Dependency updates. PRs target `dev`, like every other change.
+#
+# A 7-day cooldown keeps a freshly published (possibly compromised or yanked)
+# release out of the weekly bump. Security updates ignore the cooldown, and so
+# do the TLS/PKI crates: trust-root changes and certificate-validation fixes
+# often ship without a scored advisory. Most of those are transitive, and the
+# default `allow` is direct-only, so they need `dependency-type: "all"`. Keep
+# the patterns identical in `allow`, `cooldown.exclude` and the `pki` group.
+version: 2
+updates:
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    target-branch: "dev"
+    open-pull-requests-limit: 10
+    allow:
+      - dependency-type: "direct"
+      - dependency-name: "rustls*"
+        dependency-type: "all"
+      - dependency-name: "webpki*"
+        dependency-type: "all"
+      - dependency-name: "tokio-rustls"
+        dependency-type: "all"
+      - dependency-name: "hyper-rustls"
+        dependency-type: "all"
+      - dependency-name: "ring"
+        dependency-type: "all"
+    cooldown:
+      default-days: 7
+      exclude: ["rustls*", "webpki*", "tokio-rustls", "hyper-rustls", "ring"]
+    groups:
+      # Listed first: a dependency joins the first group it matches, so PKI
+      # bumps get their own PR instead of riding in the weekly bundle.
+      pki:
+        patterns: ["rustls*", "webpki*", "tokio-rustls", "hyper-rustls", "ring"]
+      cargo-deps:
+        patterns: ["*"]
+
+  # Runtime base image (Dockerfile), digest-pinned.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    target-branch: "dev"
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    target-branch: "dev"
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions-deps:
+        patterns: ["*"]

@@ -26,11 +26,13 @@ jobs:
     name: fmt · clippy · build · test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Install Rust (stable + rustfmt + clippy)
-        uses: dtolnay/rust-toolchain@stable
+      # Same version as rust-toolchain.toml and Cargo.toml's rust-version.
+      - name: Install Rust (1.101 + rustfmt + clippy)
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.101"
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
