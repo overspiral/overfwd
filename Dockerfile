@@ -9,7 +9,8 @@
 #
 # TARGETARCH is set automatically by buildx (`amd64`/`arm64`) and selects the
 # matching staged binary, so a COPY-only multi-arch build needs no emulation.
-FROM gcr.io/distroless/cc-debian13:nonroot
+# Digest-pinned so builds are reproducible; Dependabot (docker ecosystem) bumps it.
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 ARG TARGETARCH
 COPY overfwd-${TARGETARCH} /usr/local/bin/overfwd
 # Matches OVERFWD_BIND's default (0.0.0.0:8000); override OVERFWD_BIND to change.
