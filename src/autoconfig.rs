@@ -870,7 +870,9 @@ mod live {
     use std::sync::{Arc, Once};
     use std::time::Duration;
 
-    use hickory_resolver::TokioAsyncResolver;
+    use hickory_resolver::net::runtime::TokioRuntimeProvider;
+    use hickory_resolver::proto::rr::RData;
+    use hickory_resolver::TokioResolver;
     use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
     use super::{BoxFuture, GatewayError, HttpFetcher, SrvRecord, SrvResolver};
@@ -886,6 +888,9 @@ mod live {
     /// `reqwest` `*-no-provider` feature relies on a process default being present;
     /// pinning it to `ring` keeps the build off aws-lc-rs / a C toolchain (matching
     /// the rest of the TLS stack).
+    // ring is deprecated in rustls 0.23.49 (no post-quantum key exchange); kept on
+    // purpose, see `tls_client_config` in imap.rs.
+    #[allow(deprecated)]
     fn install_ring_provider() {
         static ONCE: Once = Once::new();
         ONCE.call_once(|| {
@@ -987,7 +992,7 @@ mod live {
 
     /// `hickory-resolver`-backed SRV/MX lookups used in production.
     pub(super) struct HickorySrvResolver {
-        resolver: TokioAsyncResolver,
+        resolver: Option<TokioResolver>,
     }
 
     impl HickorySrvResolver {
@@ -995,26 +1000,41 @@ mod live {
             let (config, mut opts) = hickory_resolver::system_conf::read_system_conf()
                 .unwrap_or_else(|_| {
                     (
-                        hickory_resolver::config::ResolverConfig::cloudflare(),
+                        hickory_resolver::config::ResolverConfig::udp_and_tcp(
+                            &hickory_resolver::config::CLOUDFLARE,
+                        ),
                         hickory_resolver::config::ResolverOpts::default(),
                     )
                 });
             opts.timeout = timeout;
             opts.attempts = 1;
-            HickorySrvResolver {
-                resolver: TokioAsyncResolver::tokio(config, opts),
-            }
+            // `build` only fails on an unusable config; with no resolver the
+            // ladder's DNS rungs find nothing, like a lookup that errors.
+            let resolver =
+                TokioResolver::builder_with_config(config, TokioRuntimeProvider::default())
+                    .with_options(opts)
+                    .build()
+                    .ok();
+            HickorySrvResolver { resolver }
         }
     }
 
     impl SrvResolver for HickorySrvResolver {
         fn srv<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Vec<SrvRecord>> {
             Box::pin(async move {
-                match self.resolver.srv_lookup(name).await {
+                let Some(resolver) = self.resolver.as_ref() else {
+                    return vec![];
+                };
+                match resolver.srv_lookup(name).await {
                     Ok(lookup) => lookup
+                        .answers()
                         .iter()
+                        .filter_map(|record| match &record.data {
+                            RData::SRV(srv) => Some(srv),
+                            _ => None,
+                        })
                         .filter_map(|srv| {
-                            let host = srv.target().to_utf8();
+                            let host = srv.target.to_utf8();
                             let host = host.trim_end_matches('.').to_string();
                             // A single "." target means "service not provided" (RFC 2782).
                             if host.is_empty() {
@@ -1022,7 +1042,7 @@ mod live {
                             } else {
                                 Some(SrvRecord {
                                     host,
-                                    port: srv.port(),
+                                    port: srv.port,
                                 })
                             }
                         })
@@ -1034,14 +1054,21 @@ mod live {
 
         fn mx<'a>(&'a self, domain: &'a str) -> BoxFuture<'a, Vec<String>> {
             Box::pin(async move {
-                match self.resolver.mx_lookup(domain).await {
+                let Some(resolver) = self.resolver.as_ref() else {
+                    return vec![];
+                };
+                match resolver.mx_lookup(domain).await {
                     Ok(lookup) => {
                         let mut records: Vec<(u16, String)> = lookup
+                            .answers()
                             .iter()
+                            .filter_map(|record| match &record.data {
+                                RData::MX(mx) => Some(mx),
+                                _ => None,
+                            })
                             .map(|mx| {
-                                let host =
-                                    mx.exchange().to_utf8().trim_end_matches('.').to_string();
-                                (mx.preference(), host)
+                                let host = mx.exchange.to_utf8().trim_end_matches('.').to_string();
+                                (mx.preference, host)
                             })
                             .filter(|(_, host)| !host.is_empty())
                             .collect();

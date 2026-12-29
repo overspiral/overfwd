@@ -496,6 +496,10 @@ async fn tls_handshake(
 /// for an accept-all verifier (GreenMail self-signed, SPEC §4). The crypto
 /// provider is pinned to `ring` via `builder_with_provider`, so no process-global
 /// default provider needs installing.
+// rustls 0.23.49 deprecates the ring provider because it has no post-quantum key
+// exchange. ring stays on purpose (no aws-lc-rs C toolchain); moving to a PQ
+// provider is a separate decision.
+#[allow(deprecated)]
 fn tls_client_config(insecure: bool) -> Result<Arc<rustls::ClientConfig>, GatewayError> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
