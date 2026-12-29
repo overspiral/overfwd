@@ -29,7 +29,6 @@ use lettre::transport::smtp::client::{Tls, TlsParameters};
 use lettre::transport::smtp::response::{Category, Code};
 use lettre::transport::smtp::Error as SmtpError;
 use lettre::{Address, AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
-use mail_builder::encoders::base64::base64_encode_mime;
 use mail_builder::mime::MimePart;
 use mail_builder::MessageBuilder;
 
@@ -270,18 +269,31 @@ fn mixed_body(message: &OutgoingMessage) -> Result<MimePart<'_>, GatewayError> {
     let mut parts = Vec::with_capacity(message.attachments.len() + 1);
     parts.push(body);
     for attachment in &message.attachments {
-        let mut encoded = Vec::with_capacity(attachment.bytes.len() / 3 * 4 + 64);
-        base64_encode_mime(&attachment.bytes, &mut encoded, false).map_err(|err| {
-            GatewayError::BadRequest(format!("could not encode an attachment: {err}"))
-        })?;
         parts.push(
-            MimePart::new(attachment.content_type.as_str(), encoded)
-                .attachment(attachment.filename.as_str())
-                .transfer_encoding("base64"),
+            MimePart::new(
+                attachment.content_type.as_str(),
+                base64_mime_lines(&attachment.bytes),
+            )
+            .attachment(attachment.filename.as_str())
+            .transfer_encoding("base64"),
         );
     }
 
     Ok(MimePart::new("multipart/mixed", parts))
+}
+
+/// Base64 for a MIME body: 76-character lines, each ending in CRLF (RFC 2045
+/// §6.8). The same output mail-builder 0.4's `base64_encode_mime` produced; 2.0
+/// made its encoder private.
+fn base64_mime_lines(bytes: &[u8]) -> Vec<u8> {
+    use base64::Engine;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    let mut out = Vec::with_capacity(encoded.len() + encoded.len() / 76 * 2 + 2);
+    for line in encoded.as_bytes().chunks(76) {
+        out.extend_from_slice(line);
+        out.extend_from_slice(b"\r\n");
+    }
+    out
 }
 
 /// Build the SMTP envelope (`MAIL FROM` / `RCPT TO`) from the message.
@@ -399,7 +411,6 @@ fn is_auth_code(code: Code) -> bool {
 mod tests {
     use super::*;
     use lettre::transport::smtp::response::{Detail, Severity};
-    use mail_parser::MimeHeaders;
 
     fn msg(body: OutgoingBody) -> OutgoingMessage {
         OutgoingMessage {
@@ -513,7 +524,7 @@ mod tests {
                 (
                     part.attachment_name().unwrap_or_default().to_string(),
                     format!("{}/{}", ct.ctype(), ct.subtype().unwrap_or_default()),
-                    part.contents().to_vec(),
+                    part.decoded().to_vec(),
                 )
             })
             .collect()
@@ -570,7 +581,7 @@ mod tests {
         let parsed = mail_parser::MessageParser::default().parse(&raw).unwrap();
         assert_eq!(parsed.body_text(0).as_deref(), Some("the text part"));
         assert_eq!(parsed.body_html(0).as_deref(), Some("<p>the html part</p>"));
-        assert_eq!(parsed.attachment_count(), 1);
+        assert_eq!(parsed.attachments().len(), 1);
     }
 
     #[test]
